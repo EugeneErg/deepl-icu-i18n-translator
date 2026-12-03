@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace EugeneErg\DeepLIcuI18nTranslator;
 
 use EugeneErg\DeepLIcuI18nTranslator\Client\Language;
+use EugeneErg\HttpProviderIcuI18nTranslator\Languages\LocaleMatcher;
 use Locale;
 
+use function array_keys;
 use function array_values;
-use function in_array;
-use function strtolower;
 use function strtoupper;
 
 /**
@@ -17,19 +17,11 @@ use function strtoupper;
  *
  * A source is a language ("EN"). A target may be a variant: the locale's script or region picks it where
  * DeepL has it ("zh_Hant" → "ZH-HANT", "pt_BR" → "PT-BR", "en_GB" → "EN-GB"), else the plain language,
- * else DeepL's usual variant of it ("en" → "EN-US", "pt" → "PT-PT", "zh" → "ZH-HANS").
+ * else DeepL's usual variant of it ("en" → "EN-US", "pt" → "PT-PT"); Chinese is "ZH-HANS" unless traditional.
  */
 final readonly class Languages
 {
-    /**
-     * The variant a target falls back to when DeepL has no plain code for its language.
-     */
-    private const DEFAULT_VARIANTS = ['EN' => 'EN-US', 'PT' => 'PT-PT', 'ZH' => 'ZH-HANS'];
-
-    /**
-     * Regions written in traditional Chinese.
-     */
-    private const TRADITIONAL = ['TW', 'HK', 'MO'];
+    private LocaleMatcher $matcher;
 
     /**
      * @var array<string, Language>
@@ -49,14 +41,7 @@ final readonly class Languages
     {
         $this->sources = self::byCode($sources);
         $this->targets = self::byCode($targets);
-    }
-
-    /**
-     * The ICU locale of a DeepL code ("EN" → "en", "PT-BR" → "pt_BR", "ZH-HANT" → "zh_Hant").
-     */
-    public static function locale(string $code): string
-    {
-        return Locale::canonicalize(strtolower($code)) ?? strtolower($code);
+        $this->matcher = new LocaleMatcher(['en' => 'EN-US', 'pt' => 'PT-PT']);
     }
 
     /**
@@ -75,11 +60,6 @@ final readonly class Languages
         return $result;
     }
 
-    private static function language(string $locale): string
-    {
-        return strtoupper(Locale::getPrimaryLanguage($locale) ?? $locale);
-    }
-
     /**
      * @return list<Language>
      */
@@ -96,29 +76,18 @@ final readonly class Languages
         return array_values($this->targets);
     }
 
+    /**
+     * A source is a language only: "en_GB" and "zh_Hant" are "EN" and "ZH".
+     */
     public function source(string $locale): string|null
     {
-        $language = self::language($locale);
-
-        return isset($this->sources[$language]) ? $language : null;
+        return $this->matcher->match(Locale::getPrimaryLanguage($locale) ?? $locale, array_keys($this->sources));
     }
 
     public function target(string $locale): Language|null
     {
-        $language = self::language($locale);
-        $script = strtoupper(Locale::getScript($locale) ?? '');
-        $region = strtoupper(Locale::getRegion($locale) ?? '');
+        $code = $this->matcher->match($locale, array_keys($this->targets));
 
-        if ($language === 'ZH' && $script === '' && in_array($region, self::TRADITIONAL, true)) {
-            $script = 'HANT';
-        }
-
-        foreach ([$script === '' ? null : "{$language}-{$script}", $region === '' ? null : "{$language}-{$region}", $language, self::DEFAULT_VARIANTS[$language] ?? null] as $code) {
-            if ($code !== null && isset($this->targets[$code])) {
-                return $this->targets[$code];
-            }
-        }
-
-        return null;
+        return $code === null ? null : $this->targets[$code];
     }
 }

@@ -60,9 +60,9 @@ final class LanguagesTest extends TestCase
 
         yield 'traditional by region' => ['zh_TW', 'ZH-HANT'];
 
-        yield 'simplified' => ['zh_CN', 'ZH'];
+        yield 'simplified' => ['zh_CN', 'ZH-HANS'];
 
-        yield 'Chinese' => ['zh', 'ZH'];
+        yield 'Chinese' => ['zh', 'ZH-HANS'];
 
         yield 'unknown' => ['tlh', null];
     }
@@ -73,14 +73,6 @@ final class LanguagesTest extends TestCase
         $this->assertSame('EN', self::languages()->source('en_GB'));
         $this->assertSame('ZH', self::languages()->source('zh_Hant_TW'));
         $this->assertNull(self::languages()->source('tlh'));
-    }
-
-    #[Test]
-    public function codesBecomeLocales(): void
-    {
-        $this->assertSame('en', Languages::locale('EN'));
-        $this->assertSame('pt_BR', Languages::locale('PT-BR'));
-        $this->assertSame('zh_Hant', Languages::locale('ZH-HANT'));
     }
 
     #[Test]
