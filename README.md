@@ -11,7 +11,7 @@
 - **Batches.** The texts of a file go in as few requests as DeepL takes (50 texts, about 100 KiB each).
   Texts without words (`{count} %`, `—`) are not sent.
 - **Languages from DeepL.** Which directions it translates is asked from DeepL, not hard-coded, and the
-  closest variant is picked: `en_GB` → `EN-GB`, `pt_BR` → `PT-BR`, `zh_TW` → `ZH-HANT`, `en` → `EN-US`.
+  closest variant is picked: `en_GB` → `EN-GB`, `pt_BR` → `PT-BR`, `zh_TW` → `ZH-HANT`, `zh` → `ZH-HANS`, `en` → `EN-US`.
 - Formality and the model type, temporary errors asked again, the free and the paid API.
 
 ## Installation
@@ -29,7 +29,7 @@ It speaks HTTP through [PSR-18](https://www.php-fig.org/psr/psr-18/): bring any 
 use EugeneErg\DeepLIcuI18nTranslator\Client\DeepLClient;
 use EugeneErg\DeepLIcuI18nTranslator\DeepLTranslator;
 use EugeneErg\DeepLIcuI18nTranslator\Formality;
-use EugeneErg\DeepLIcuI18nTranslator\Http\HttpJsonClient;
+use EugeneErg\HttpProviderIcuI18nTranslator\Http\HttpJsonClient;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Symfony\Component\HttpClient\Psr18Client;
 
@@ -56,8 +56,10 @@ argument of `DeepLClient` sets another base URL (a proxy, a test server).
 | `cache` | none | a PSR-16 cache for the language lists; without one they are asked once per object |
 | `cacheTtl` | `86400` | seconds |
 
-`HttpJsonClient` takes a `RetryPolicy`: by default three attempts on 408, 429, 5xx and 529, waits of 1 s, 2 s …
-or the server's `Retry-After`, at most 30 s. `RetryPolicy::none()` turns it off.
+`HttpJsonClient` and its `RetryPolicy` come from
+[eugene-erg/http-provider-icu-i18n-translator](https://github.com/EugeneErg/http-provider-icu-i18n-translator), shared by
+the HTTP providers: by default three attempts on 408, 429, 5xx and throttling errors, waits of 1 s, 2 s … or the
+server's `Retry-After`, at most 30 s. `RetryPolicy::none()` turns it off.
 
 ### In Laravel and Symfony
 
@@ -85,7 +87,8 @@ the forms one by one. Put a model ([llm](https://github.com/EugeneErg/llm-icu-i1
 
 ## Errors
 
-Everything thrown implements `DeepLExceptionInterface`:
+Everything thrown about the service implements `ProviderExceptionInterface` (namespace
+`EugeneErg\HttpProviderIcuI18nTranslator\Exceptions`):
 
 - `TransportException`: no connection, or an HTTP error after the retries; its code is the status. `456`
   means the character quota of the plan is used up, and is not asked again.
@@ -93,6 +96,18 @@ Everything thrown implements `DeepLExceptionInterface`:
 
 A direction DeepL does not translate throws the translator's `UnexpectedTranslateDirectionException`;
 `canTranslate()` tells it beforehand. The translator moves on to the next provider in every case.
+
+## Upgrading to 2.x
+
+The HTTP client, the retries, the exceptions and the placeholders moved to
+[eugene-erg/http-provider-icu-i18n-translator](https://github.com/EugeneErg/http-provider-icu-i18n-translator):
+
+- `DeepLIcuI18nTranslator\Http\HttpJsonClient` and `RetryPolicy` are `EugeneErg\HttpProviderIcuI18nTranslator\Http\…`;
+- `DeepLIcuI18nTranslator\Exceptions\…` are `EugeneErg\HttpProviderIcuI18nTranslator\Exceptions\…`, and `DeepLExceptionInterface` is
+  `ProviderExceptionInterface`; `TransportException` keeps the type of the error the service named in `$errorType`.
+
+The behaviour is the same, but for simplified Chinese: the target is `ZH-HANS`, DeepL's explicit code, where it
+was the plain `ZH`.
 
 ## Testing
 

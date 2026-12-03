@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace EugeneErg\DeepLIcuI18nTranslator\Client;
 
-use EugeneErg\DeepLIcuI18nTranslator\Exceptions\InvalidResponseException;
-use EugeneErg\DeepLIcuI18nTranslator\Exceptions\TransportException;
-use EugeneErg\DeepLIcuI18nTranslator\Http\HttpJsonClient;
+use EugeneErg\HttpProviderIcuI18nTranslator\Exceptions\InvalidResponseException;
+use EugeneErg\HttpProviderIcuI18nTranslator\Exceptions\TransportException;
+use EugeneErg\HttpProviderIcuI18nTranslator\Http\HttpJsonClient;
 use SensitiveParameter;
 
 use function count;
@@ -22,14 +22,17 @@ use function str_ends_with;
  */
 final readonly class DeepLClient
 {
+    private HttpJsonClient $http;
+
     private string $baseUrl;
 
     public function __construct(
-        private HttpJsonClient $http,
+        HttpJsonClient $http,
         #[SensitiveParameter]
         private string $authKey,
         string|null $baseUrl = null,
     ) {
+        $this->http = $http->named('DeepL');
         $this->baseUrl = rtrim($baseUrl ?? (str_ends_with($authKey, ':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com'), '/');
     }
 

@@ -6,7 +6,7 @@ namespace Tests;
 
 use EugeneErg\DeepLIcuI18nTranslator\Client\DeepLClient;
 use EugeneErg\DeepLIcuI18nTranslator\DeepLTranslator;
-use EugeneErg\DeepLIcuI18nTranslator\Http\HttpJsonClient;
+use EugeneErg\HttpProviderIcuI18nTranslator\Http\HttpJsonClient;
 use EugeneErg\IcuI18nTranslator\Testing\InMemoryTranslator;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\Test;
