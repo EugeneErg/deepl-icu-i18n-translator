@@ -47,6 +47,7 @@ final readonly class DeepLTranslator implements TranslatorInterface
 
     /**
      * @param int<1, max> $cacheTtl seconds the languages are kept in the cache
+     * @param string|null $glossary the id of a glossary of your DeepL account, for every direction it has
      */
     public function __construct(
         private DeepLClient $client,
@@ -54,6 +55,7 @@ final readonly class DeepLTranslator implements TranslatorInterface
         private ModelType|null $modelType = null,
         CacheInterface|null $cache = null,
         int $cacheTtl = 86_400,
+        private string|null $glossary = null,
     ) {
         $this->markup = new XmlPlaceholders();
         // JSON escapes, quotes and commas count too
@@ -116,6 +118,7 @@ final readonly class DeepLTranslator implements TranslatorInterface
             formality: $target->supportsFormality || $this->formality === Formality::PreferMore || $this->formality === Formality::PreferLess ? $this->formality : null,
             modelType: $this->modelType,
             ignoreTags: [$this->markup->tag],
+            glossary: $this->glossary,
         );
     }
 }

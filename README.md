@@ -12,7 +12,7 @@
   Texts without words (`{count} %`, `—`) are not sent.
 - **Languages from DeepL.** Which directions it translates is asked from DeepL, not hard-coded, and the
   closest variant is picked: `en_GB` → `EN-GB`, `pt_BR` → `PT-BR`, `zh_TW` → `ZH-HANT`, `zh` → `ZH-HANS`, `en` → `EN-US`.
-- Formality and the model type, temporary errors asked again, the free and the paid API.
+- Formality, the model type, a glossary, temporary errors asked again, the free and the paid API.
 
 ## Installation
 
@@ -55,6 +55,20 @@ argument of `DeepLClient` sets another base URL (a proxy, a test server).
 | `modelType` | DeepL's choice | `ModelType::QualityOptimized`, `PreferQualityOptimized`, `LatencyOptimized` |
 | `cache` | none | a PSR-16 cache for the language lists; without one they are asked once per object |
 | `cacheTtl` | `86400` | seconds |
+| `glossary` | none | the id of a glossary of your DeepL account, see below |
+
+### Glossary
+
+DeepL follows a [glossary](https://developers.deepl.com/docs/customize/managing-glossaries) you made in your account, on its
+site or by its API:
+
+```php
+new DeepLTranslator($client, glossary: 'def3a26b-3e84-45b3-84ae-0c0aaf3525f7');
+```
+
+One glossary may have dictionaries of many languages (made on `/v3/glossaries`); a direction it does not have is translated
+without it. Its languages have no regions: a dictionary for `EN` is for `EN-US` and `EN-GB`. Names that no language changes
+do not need it: give them to the translator, `new Glossary(keep: ['Acme Pay'])`, since `icu-i18n-translator` 5.2.
 
 `HttpJsonClient` and its `RetryPolicy` come from
 [eugene-erg/http-provider-icu-i18n-translator](https://github.com/EugeneErg/http-provider-icu-i18n-translator), shared by
