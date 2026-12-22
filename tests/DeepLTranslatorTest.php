@@ -10,8 +10,12 @@ use EugeneErg\DeepLIcuI18nTranslator\Formality;
 use EugeneErg\DeepLIcuI18nTranslator\Languages;
 use EugeneErg\DeepLIcuI18nTranslator\ModelType;
 use EugeneErg\HttpProviderIcuI18nTranslator\Http\HttpJsonClient;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\SourceText;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationRequest;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationResult;
 use EugeneErg\IcuI18nTranslator\DataTransferObjects\Variable;
 use EugeneErg\IcuI18nTranslator\Exceptions\UnexpectedTranslateDirectionException;
+use EugeneErg\IcuI18nTranslator\ValueObjects\Translated;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -46,14 +50,30 @@ final class DeepLTranslatorTest extends TestCase
         return new DeepLTranslator(new DeepLClient(new HttpJsonClient($http, $factory, $factory), 'k'), $formality, $modelType, $cache, 3600);
     }
 
+    /**
+     * @param list<list<string|Variable>> $patterns
+     */
+    private static function request(array $patterns, string|null $fromLocale, string $toLocale, string|null $context = null): TranslationRequest
+    {
+        return new TranslationRequest(array_map(static fn (array $pattern): SourceText => new SourceText($pattern, $context), $patterns), $toLocale, $fromLocale);
+    }
+
+    /**
+     * @return array<int, list<string|Variable>>
+     */
+    private static function patterns(TranslationResult $result): array
+    {
+        return array_map(static fn (Translated $translated): array => $translated->pattern, $result->translated);
+    }
+
     #[Test]
     public function variablesSurviveTheTrip(): void
     {
         $http = self::withLanguages()->echo(static fn (string $text): string => str_replace(['Hello', 'friends'], ['Hallo', 'Freunde'], $text));
 
-        $translated = self::translator($http)->translate(['Hello ', new Variable(0), ' & friends'], 'en', 'de_DE', 'a greeting');
+        $translated = self::translator($http)->translate(self::request([['Hello ', new Variable(0), ' & friends']], 'en', 'de_DE', 'a greeting'));
 
-        $this->assertEquals(['Hallo ', new Variable(0), ' & Freunde'], $translated);
+        $this->assertEquals([['Hallo ', new Variable(0), ' & Freunde']], self::patterns($translated));
         $this->assertSame([
             'text' => ['Hello <x id="0"/> &amp; friends'],
             'target_lang' => 'DE',
@@ -70,9 +90,9 @@ final class DeepLTranslatorTest extends TestCase
     {
         $http = self::withLanguages()->echo(static fn (string $text): string => 'T:' . $text);
 
-        $translated = self::translator($http)->translateBatch([[new Variable(0), ' – 5'], ['Hi'], ['42']], 'en', 'de');
+        $translated = self::translator($http)->translate(self::request([[new Variable(0), ' – 5'], ['Hi'], ['42']], 'en', 'de'));
 
-        $this->assertEquals([[new Variable(0), ' – 5'], ['T:Hi'], ['42']], $translated);
+        $this->assertEquals([[new Variable(0), ' – 5'], ['T:Hi'], ['42']], self::patterns($translated));
         $this->assertSame(['Hi'], $http->body(2)['text']);
     }
 
@@ -81,7 +101,7 @@ final class DeepLTranslatorTest extends TestCase
     {
         $http = self::withLanguages();
 
-        $this->assertSame([['1'], []], self::translator($http)->translateBatch([['1'], []], 'en', 'de'));
+        $this->assertSame([['1'], []], self::patterns(self::translator($http)->translate(self::request([['1'], []], 'en', 'de'))));
         $this->assertCount(2, $http->requests);
     }
 
@@ -93,9 +113,9 @@ final class DeepLTranslatorTest extends TestCase
         $http->echo($echo)->echo($echo)->echo($echo);
 
         $patterns = [...array_fill(0, 51, ['word']), [str_repeat('a', 60_000)]];
-        $translated = self::translator($http)->translateBatch($patterns, 'en', 'de');
+        $translated = self::translator($http)->translate(self::request($patterns, 'en', 'de'));
 
-        $this->assertCount(52, $translated);
+        $this->assertCount(52, $translated->translated);
         $this->assertSame([50, 1, 1], [count((array) $http->body(2)['text']), count((array) $http->body(3)['text']), count((array) $http->body(4)['text'])]);
     }
 
@@ -106,8 +126,8 @@ final class DeepLTranslatorTest extends TestCase
         $http = self::withLanguages()->echo($echo)->echo($echo);
         $translator = self::translator($http, Formality::More, ModelType::LatencyOptimized);
 
-        $translator->translate(['Hi'], 'en', 'de');
-        $translator->translate(['Hi'], 'de', 'en_GB');
+        $translator->translate(self::request([['Hi']], 'en', 'de'));
+        $translator->translate(self::request([['Hi']], 'de', 'en_GB'));
 
         $this->assertSame('more', $http->body(2)['formality']);
         $this->assertSame('latency_optimized', $http->body(2)['model_type']);
@@ -119,7 +139,7 @@ final class DeepLTranslatorTest extends TestCase
     {
         $http = self::withLanguages()->echo(static fn (string $text): string => $text);
 
-        self::translator($http, Formality::PreferLess)->translate(['Hi'], 'de', 'en_GB');
+        self::translator($http, Formality::PreferLess)->translate(self::request([['Hi']], 'de', 'en_GB'));
 
         $this->assertSame('prefer_less', $http->body(2)['formality']);
     }
@@ -130,11 +150,11 @@ final class DeepLTranslatorTest extends TestCase
         $http = self::withLanguages()->echo(static fn (string $text): string => 'Hallo', 'EN')->echo(static fn (string $text): string => 'Hallo', '');
         $translator = self::translator($http);
 
-        $first = $translator->translateWithDetect(['Hello'], 'de');
-        $second = $translator->translateWithDetect(['Hello'], 'de');
+        $first = $translator->translate(self::request([['Hello']], null, 'de'))->translated[0];
+        $second = $translator->translate(self::request([['Hello']], null, 'de'))->translated[0];
 
         $this->assertSame(['en', ['Hallo']], [$first->locale, $first->pattern]);
-        $this->assertSame('', $second->locale);
+        $this->assertNull($second->locale);
         $this->assertArrayNotHasKey('source_lang', $http->body(2));
     }
 
@@ -154,7 +174,7 @@ final class DeepLTranslatorTest extends TestCase
     {
         $this->expectException(UnexpectedTranslateDirectionException::class);
 
-        self::translator(self::withLanguages())->translate(['Hi'], 'tlh', 'de');
+        self::translator(self::withLanguages())->translate(self::request([['Hi']], 'tlh', 'de'));
     }
 
     #[Test]
@@ -162,7 +182,7 @@ final class DeepLTranslatorTest extends TestCase
     {
         $this->expectException(UnexpectedTranslateDirectionException::class);
 
-        self::translator(self::withLanguages())->translateWithDetect(['Hi'], 'tlh');
+        self::translator(self::withLanguages())->translate(self::request([['Hi']], null, 'tlh'));
     }
 
     #[Test]
