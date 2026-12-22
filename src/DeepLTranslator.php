@@ -7,39 +7,38 @@ namespace EugeneErg\DeepLIcuI18nTranslator;
 use EugeneErg\DeepLIcuI18nTranslator\Client\DeepLClient;
 use EugeneErg\DeepLIcuI18nTranslator\Client\Language;
 use EugeneErg\DeepLIcuI18nTranslator\Client\LanguageType;
+use EugeneErg\DeepLIcuI18nTranslator\Client\TranslatedText;
 use EugeneErg\DeepLIcuI18nTranslator\Client\TranslateRequest;
+use EugeneErg\HttpProviderIcuI18nTranslator\Batch\Answer;
 use EugeneErg\HttpProviderIcuI18nTranslator\Batch\Chunks;
+use EugeneErg\HttpProviderIcuI18nTranslator\Batch\Requests;
 use EugeneErg\HttpProviderIcuI18nTranslator\Cache\CachedValue;
 use EugeneErg\HttpProviderIcuI18nTranslator\Exceptions\ProviderExceptionInterface;
 use EugeneErg\HttpProviderIcuI18nTranslator\Languages\LocaleMatcher;
-use EugeneErg\HttpProviderIcuI18nTranslator\Markup\Words;
 use EugeneErg\HttpProviderIcuI18nTranslator\Markup\XmlPlaceholders;
-use EugeneErg\IcuI18nTranslator\BatchTranslatorInterface;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationRequest;
+use EugeneErg\IcuI18nTranslator\DataTransferObjects\TranslationResult;
 use EugeneErg\IcuI18nTranslator\Exceptions\UnexpectedTranslateDirectionException;
-use EugeneErg\IcuI18nTranslator\ValueObjects\Translated;
+use EugeneErg\IcuI18nTranslator\TranslatorInterface;
 use Psr\SimpleCache\CacheInterface;
 use Psr\SimpleCache\InvalidArgumentException;
 
-use function array_filter;
-use function array_keys;
-use function array_map;
-use function array_values;
 use function strlen;
 
 /**
  * DeepL as a provider of eugene-erg/icu-i18n-translator.
  *
  * Variables travel as XML tags DeepL leaves alone; the context of a message is sent as DeepL's context,
- * which steers the translation and is not billed. Texts without words are not sent. A batch is split
+ * which steers the translation and is not billed; texts of different contexts go in requests of their own. Texts without words are not sent. A request is split
  * into requests of at most 50 texts and about 100 KiB (DeepL takes 128 KiB).
  *
  * The languages are asked once per object, and once per cache TTL when a cache is given.
  */
-final readonly class DeepLTranslator implements BatchTranslatorInterface
+final readonly class DeepLTranslator implements TranslatorInterface
 {
     private XmlPlaceholders $markup;
 
-    private Chunks $chunks;
+    private Requests $requests;
 
     /**
      * @var CachedValue<Languages>
@@ -57,7 +56,8 @@ final readonly class DeepLTranslator implements BatchTranslatorInterface
         int $cacheTtl = 86_400,
     ) {
         $this->markup = new XmlPlaceholders();
-        $this->chunks = new Chunks(50, 100_000);
+        // JSON escapes, quotes and commas count too
+        $this->requests = new Requests($this->markup, new Chunks(50, 100_000), static fn (string $text): int => strlen($text) * 2 + 16, contexts: true);
         $this->languages = new CachedValue(Languages::class, 'deepl-icu-i18n-translator.languages', $cache, $cacheTtl);
     }
 
@@ -66,55 +66,20 @@ final readonly class DeepLTranslator implements BatchTranslatorInterface
      * @throws ProviderExceptionInterface
      * @throws UnexpectedTranslateDirectionException
      */
-    public function translate(array $pattern, string $fromLocale, string $toLocale, string|null $context = null): array
-    {
-        return $this->translateBatch([array_values($pattern)], $fromLocale, $toLocale, $context)[0] ?? [];
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     * @throws ProviderExceptionInterface
-     * @throws UnexpectedTranslateDirectionException
-     */
-    public function translateBatch(array $patterns, string $fromLocale, string $toLocale, string|null $context = null): array
+    public function translate(TranslationRequest $request): TranslationResult
     {
         $languages = $this->languages();
-        $source = $languages->source($fromLocale);
-        $target = $languages->target($toLocale);
+        $source = $request->fromLocale === null ? null : $languages->source($request->fromLocale);
+        $target = $languages->target($request->toLocale);
 
-        if ($source === null || $target === null) {
-            throw new UnexpectedTranslateDirectionException("DeepL does not translate {$fromLocale} into {$toLocale}.");
+        if ($target === null || ($source === null && $request->fromLocale !== null)) {
+            throw new UnexpectedTranslateDirectionException('DeepL does not translate ' . ($request->fromLocale === null ? '' : $request->fromLocale . ' ') . 'into ' . $request->toLocale . '.');
         }
 
-        $result = $patterns;
-        $encoded = array_map($this->markup->encode(...), array_filter($patterns, Words::in(...)));
-
-        // JSON escapes, quotes and commas
-        foreach ($this->chunks->split($encoded, static fn (string $text): int => strlen($text) * 2 + 16) as $chunk) {
-            $translations = $this->client->translate($this->request(array_values($chunk), $target, $source, $context));
-
-            foreach (array_keys($chunk) as $position => $index) {
-                $result[$index] = $this->markup->decode($translations[$position]->text, $patterns[$index]);
-            }
-        }
-
-        return array_map(array_values(...), $result);
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     * @throws ProviderExceptionInterface
-     * @throws UnexpectedTranslateDirectionException
-     */
-    public function translateWithDetect(array $pattern, string $toLocale, string|null $context = null): Translated
-    {
-        $target = $this->languages()->target($toLocale) ?? throw new UnexpectedTranslateDirectionException("DeepL does not translate into {$toLocale}.");
-        $translation = $this->client->translate($this->request([$this->markup->encode($pattern)], $target, null, $context))[0];
-
-        return new Translated(
-            $translation->detectedSourceLanguage === '' ? '' : LocaleMatcher::locale($translation->detectedSourceLanguage),
-            $this->markup->decode($translation->text, $pattern),
-        );
+        return $this->requests->translate($request, fn (array $texts, string|null $context): array => array_map(
+            static fn (TranslatedText $translation): Answer => new Answer($translation->text, $translation->detectedSourceLanguage === '' ? null : LocaleMatcher::locale($translation->detectedSourceLanguage)),
+            $this->client->translate($this->request($texts, $target, $source, $context)),
+        ));
     }
 
     /**
