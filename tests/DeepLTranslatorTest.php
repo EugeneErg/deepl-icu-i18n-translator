@@ -44,10 +44,11 @@ final class DeepLTranslatorTest extends TestCase
         Formality $formality = Formality::Default,
         ModelType|null $modelType = null,
         ArrayCache|null $cache = null,
+        string|null $glossary = null,
     ): DeepLTranslator {
         $factory = new Psr17Factory();
 
-        return new DeepLTranslator(new DeepLClient(new HttpJsonClient($http, $factory, $factory), 'k'), $formality, $modelType, $cache, 3600);
+        return new DeepLTranslator(new DeepLClient(new HttpJsonClient($http, $factory, $factory), 'k'), $formality, $modelType, $cache, 3600, $glossary);
     }
 
     /**
@@ -132,6 +133,16 @@ final class DeepLTranslatorTest extends TestCase
         $this->assertSame('more', $http->body(2)['formality']);
         $this->assertSame('latency_optimized', $http->body(2)['model_type']);
         $this->assertArrayNotHasKey('formality', $http->body(3));
+    }
+
+    #[Test]
+    public function theGlossaryGoesWithEveryRequest(): void
+    {
+        $http = self::withLanguages()->echo(static fn (string $text): string => $text);
+
+        self::translator($http, glossary: 'g-1')->translate(self::request([['Hi']], 'en', 'de'));
+
+        $this->assertSame('g-1', $http->body(2)['glossary_id']);
     }
 
     #[Test]

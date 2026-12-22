@@ -72,7 +72,7 @@ final class DeepLClientTest extends TestCase
         $http = (new FakeHttp())->json(['translations' => [['text' => 'a', 'detected_source_language' => 'EN']]])
             ->json(['translations' => [['text' => 'b']]]);
 
-        $all = self::client($http)->translate(new TranslateRequest(['x'], 'DE', 'EN', 'ctx', Formality::Less, ModelType::QualityOptimized, ['x']));
+        $all = self::client($http)->translate(new TranslateRequest(['x'], 'DE', 'EN', 'ctx', Formality::Less, ModelType::QualityOptimized, ['x'], 'g-1'));
         $bare = self::client($http)->translate(new TranslateRequest(['y'], 'DE', context: '', formality: Formality::Default));
 
         $this->assertSame([
@@ -85,6 +85,8 @@ final class DeepLClientTest extends TestCase
             'formality' => 'less',
             'model_type' => 'quality_optimized',
             'ignore_tags' => ['x'],
+            'glossary_id' => 'g-1',
+            'customizations' => ['on_no_match' => 'skip'],
         ], $http->body(0));
         $this->assertSame(['text' => ['y'], 'target_lang' => 'DE', 'tag_handling' => 'xml', 'preserve_formatting' => true], $http->body(1));
         $this->assertSame(['a', 'EN'], [$all[0]->text, $all[0]->detectedSourceLanguage]);

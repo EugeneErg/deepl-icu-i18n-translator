@@ -15,6 +15,7 @@ final readonly class TranslateRequest
     /**
      * @param list<string> $texts
      * @param list<string> $ignoreTags
+     * @param string|null $glossary its id; a direction it has no dictionary for is translated without it
      */
     public function __construct(
         public array $texts,
@@ -24,6 +25,7 @@ final readonly class TranslateRequest
         public Formality|null $formality = null,
         public ModelType|null $modelType = null,
         public array $ignoreTags = [],
+        public string|null $glossary = null,
     ) {
     }
 
@@ -57,6 +59,12 @@ final readonly class TranslateRequest
 
         if ($this->ignoreTags !== []) {
             $body['ignore_tags'] = $this->ignoreTags;
+        }
+
+        if ($this->glossary !== null) {
+            $body['glossary_id'] = $this->glossary;
+            // by default DeepL refuses the whole request when the glossary has not its direction
+            $body['customizations'] = ['on_no_match' => 'skip'];
         }
 
         return $body;
